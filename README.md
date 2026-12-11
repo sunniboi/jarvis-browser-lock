@@ -1,6 +1,6 @@
 # 🔒 Jarvis Browser Lock
 
-**Passwortschutz für alle Browser unter Linux**
+**Passwortschutz für alle Browser unter Linux — schützt auch vor versehentlichen Link-Klicks aus Thunderbird**
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-sunniboi-yellow?logo=buy-me-a-coffee)](https://www.buymeacoffee.com/sunniboi)
@@ -12,10 +12,15 @@
 Jarvis Browser Lock schützt alle Browser auf deinem Linux-Rechner mit einem Passwort.
 Ohne das Passwort kann kein Browser geöffnet werden — auch nicht per „Öffnen mit" für PDFs, Bilder oder Links.
 
+**Besonderer Schutz:** Klickst du in Thunderbird (E-Mail) versehentlich auf einen Link,
+öffnet sich kein Browser-Tab ohne deine Passwort-Freigabe. Sicherheit vor ungewollten
+Link-Öffnungen direkt aus dem E-Mail-Programm.
+
 ## Funktionen
 
 - 🔑 Passwort- oder PIN-Abfrage vor jedem Browserstart
 - 🌐 Unterstützt Opera, Chrome, Firefox, Chromium, Vivaldi
+- 📧 Thunderbird-Schutz: Kein Tab ohne Freigabe bei Link-Klick aus E-Mails
 - ⏱️ 5 Fehlversuche → 30 Minuten Sperrung
 - 💣 10 Fehlversuche → Löschung aller Browser-Profile (mit Warnung!)
 - 🛡️ Superpasswort zur Notfall-Wiederherstellung
