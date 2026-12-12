@@ -703,6 +703,7 @@ class LockWindow(Gtk.Window):
         link_chk = Gtk.CheckButton(
             label="Mail-Links/Dateien in dieser Sitzung\nimmer mit Passwort sichern"
         )
+        link_chk.get_child().set_name("check-label")
         link_chk.get_child().set_justify(Gtk.Justification.CENTER)
         link_chk.set_halign(Gtk.Align.CENTER)
         link_chk.set_active(True)

@@ -23,7 +23,12 @@ for FILE in "${!BROWSERS[@]}"; do
     # Backup (nur einmal)
     [ -f "$FULL.original" ] || sudo cp "$FULL" "$FULL.original"
 
-    sudo sed -i "s|^Exec=.*|Exec=python3 $LOCK --browser=$CMD %U|" "$FULL"
+    # Echten Programmpfad auflösen (Symlinks wie /usr/bin/opera -> .../opera-stable/opera).
+    # Ohne --real würde der Start nach der Passwort-Eingabe nur den Befehlsnamen
+    # (z.B. "opera") aufrufen — der über PATH wieder beim Binärdatei-Lock
+    # landet und ein ZWEITES Mal nach dem Passwort fragt.
+    REAL="$(readlink -f "$(command -v "$CMD" 2>/dev/null)" 2>/dev/null || echo "$CMD")"
+    sudo sed -i "s|^Exec=.*|Exec=python3 $LOCK --browser=$CMD --real=$REAL.real-browser %U|" "$FULL"
     sudo sed -i "s|^TryExec=.*|TryExec=python3|" "$FULL"
     echo "✅ $FILE → --browser=$CMD"
 done
