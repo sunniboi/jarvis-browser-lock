@@ -129,10 +129,13 @@ def is_browser_running(cmd: str) -> bool:
             pass
     return False
 
-def write_session_token(cmd: str, pid: int):
-    """Schreibt Token mit PID nach erfolgreicher Authentifizierung."""
+def write_session_token(cmd: str, pid: int, confirm_links: bool = True):
+    """Schreibt Token mit PID nach erfolgreicher Authentifizierung.
+    confirm_links gilt nur für DIESE Sitzung — stirbt der Prozess (Browser
+    geschlossen), verfällt der Token und beim nächsten Start gilt wieder
+    der sichere Standard (an)."""
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    SESSION_TOKEN.write_text(f"{cmd}\n{pid}")
+    SESSION_TOKEN.write_text(f"{cmd}\n{pid}\n{'1' if confirm_links else '0'}")
 
 def session_valid(cmd: str) -> bool:
     """Token gültig nur wenn genau die gestartete PID noch lebt."""
@@ -155,6 +158,18 @@ def session_valid(cmd: str) -> bool:
     except (psutil.NoSuchProcess, ValueError, Exception):
         SESSION_TOKEN.unlink(missing_ok=True)
         return False
+
+def session_confirm_links(cmd: str) -> bool:
+    """Liefert die für die laufende Sitzung gewählte Einstellung
+    (Haken im Lock-Fenster). Standard: an (sicher), auch wenn das
+    Token kein drittes Feld hat (ältere Sitzung)."""
+    try:
+        lines = SESSION_TOKEN.read_text().strip().split("\n")
+        if len(lines) >= 3 and lines[0] == cmd:
+            return lines[2] == "1"
+    except Exception:
+        pass
+    return True
 
 def open_url_in_running_browser(cmd: str, url: str, real_path: str = ""):
     """Übergibt URL an bereits laufenden Browser (neuer Tab)."""
@@ -425,19 +440,6 @@ class SetupWizard(Gtk.Window):
         box.pack_start(self.browser_combo, False, False, 0)
         box.pack_start(self.custom_cmd_entry, False, False, 4)
 
-        link_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        link_lbl = Gtk.Label(
-            label="Links (z.B. aus Thunderbird) immer\nmit Passwort freigeben"
-        )
-        link_lbl.set_xalign(0)
-        link_lbl.set_line_wrap(True)
-        self.confirm_links_switch = Gtk.Switch()
-        self.confirm_links_switch.set_active(True)
-        self.confirm_links_switch.set_valign(Gtk.Align.CENTER)
-        link_row.pack_start(link_lbl, True, True, 0)
-        link_row.pack_start(self.confirm_links_switch, False, False, 0)
-        box.pack_start(link_row, False, False, 10)
-
         btn = self._next_btn("Fertig stellen", self._finish_setup)
         box.pack_start(btn, False, False, 8)
         self.stack.add_named(self._wrap(box), "browser")
@@ -552,7 +554,6 @@ class SetupWizard(Gtk.Window):
             "cmd":        cmd,
             "pin_mode":   self.pw.isdigit(),
             "secret":     secrets.token_hex(32),
-            "confirm_links": self.confirm_links_switch.get_active(),
         }
         save_config(cfg)
         save_state({"attempts": 0, "locked_until": None, "deleted": False})
@@ -605,6 +606,9 @@ class LockWindow(Gtk.Window):
         self.cfg = cfg
         self.pin_buffer = ""
         self.pin_mode = cfg.get("pin_mode", False)
+        # Haken "Mail-Links sichern" — gilt nur für die kommende Sitzung,
+        # Standard immer an (sicher). Wird NICHT dauerhaft gespeichert.
+        self.confirm_links_choice = True
 
         self.set_default_size(300, 460)
         self.set_resizable(False)
@@ -693,7 +697,23 @@ class LockWindow(Gtk.Window):
         self.info_label.set_name("info-label")
         outer.pack_start(self.info_label, False, False, 0)
 
+        # Haken ist IMMER sichtbar (nicht nur bei Links) — jedes Mal neu
+        # gefragt, wirkt nur für diese Browser-Sitzung (bis Browser
+        # geschlossen wird), wird nicht dauerhaft gespeichert.
+        link_chk = Gtk.CheckButton(
+            label="Mail-Links/Dateien in dieser Sitzung\nimmer mit Passwort sichern"
+        )
+        link_chk.get_child().set_justify(Gtk.Justification.CENTER)
+        link_chk.set_halign(Gtk.Align.CENTER)
+        link_chk.set_active(True)
+        link_chk.connect("toggled", self._on_toggle_confirm_links)
+        outer.pack_start(link_chk, False, False, 10)
+        self.set_default_size(300, 500)
+
         self._refresh_state()
+
+    def _on_toggle_confirm_links(self, chk):
+        self.confirm_links_choice = chk.get_active()
 
     def _refresh_state(self):
         state = load_state()
@@ -875,60 +895,14 @@ class LockWindow(Gtk.Window):
         if self.url:
             args.append(self.url)
         proc = subprocess.Popen(args, start_new_session=True)
-        write_session_token(self.browser_cmd, proc.pid)
+        write_session_token(self.browser_cmd, proc.pid, self.confirm_links_choice)
         Gtk.main_quit()
 
 
 # ── Einstiegspunkt ────────────────────────────────────────────────────────────
 
-class SettingsDialog(Gtk.Window):
-    """Kleines Fenster, um einzelne Einstellungen schnell umzuschalten,
-    ohne den ganzen Einrichtungs-Assistenten neu zu durchlaufen."""
-
-    def __init__(self, cfg: dict):
-        super().__init__(title="Browser-Lock — Einstellungen")
-        self.cfg = cfg
-        self.set_default_size(420, -1)
-        self.set_border_width(16)
-        self.set_position(Gtk.WindowPosition.CENTER)
-        self.set_resizable(False)
-        apply_css()
-
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        self.add(box)
-
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        lbl = Gtk.Label(
-            label="Links (z.B. aus Thunderbird) immer\nmit Passwort freigeben"
-        )
-        lbl.set_xalign(0)
-        lbl.set_line_wrap(True)
-        self.switch = Gtk.Switch()
-        self.switch.set_active(cfg.get("confirm_links", True))
-        self.switch.set_valign(Gtk.Align.CENTER)
-        self.switch.connect("notify::active", self._on_toggle)
-        row.pack_start(lbl, True, True, 0)
-        row.pack_start(self.switch, False, False, 0)
-        box.pack_start(row, False, False, 0)
-
-        btn = Gtk.Button(label="Schließen")
-        btn.connect("clicked", lambda *_: Gtk.main_quit())
-        box.pack_start(btn, False, False, 0)
-
-        self.connect("delete-event", lambda *_: Gtk.main_quit())
-        self.show_all()
-
-    def _on_toggle(self, switch, _param):
-        self.cfg["confirm_links"] = switch.get_active()
-        save_config(self.cfg)
-
-
 def main():
     cfg = load_config()
-    if cfg and "--settings" in sys.argv:
-        SettingsDialog(cfg)
-        Gtk.main()
-        return
     if not cfg or "--setup" in sys.argv:
         wizard = SetupWizard()
         Gtk.main()
@@ -963,11 +937,12 @@ def main():
             break
 
     # Session gültig (Passwort wurde bereits eingegeben, Browser läuft noch) → direkt öffnen.
-    # Ausnahme: ein Link/Datei (z.B. aus Thunderbird) kann per Einstellung
-    # "confirm_links" (Standard: an) immer eine erneute Passwort-Freigabe
-    # verlangen, auch wenn der Browser schon entsperrt offen ist.
-    confirm_links = cfg.get("confirm_links", True)
-    if session_valid(cmd) and not (url and confirm_links):
+    # Ausnahme: ein Link/Datei (z.B. aus Thunderbird) kann — je nach Haken im
+    # Lock-Fenster BEIM START DIESER SITZUNG — immer eine erneute Passwort-
+    # Freigabe verlangen, auch wenn der Browser schon entsperrt offen ist.
+    # Diese Wahl gilt nur bis der Browser wieder geschlossen wird; beim
+    # nächsten Start ist der Haken wieder an (sicherer Standard).
+    if session_valid(cmd) and not (url and session_confirm_links(cmd)):
         args = real_path.split()
         if url:
             args.append(url)

@@ -18,8 +18,10 @@ Browser bereits entsperrt offen ist. Ein reiner Browserstart ohne Link nutzt ein
 bereits entsperrte Sitzung weiter (keine erneute Abfrage), damit man nicht bei
 jedem Klick auf das Browser-Icon neu entsperren muss.
 
-Dieses Verhalten lässt sich umschalten: `jarvis-browser-lock --settings` öffnet
-einen kleinen Schalter „Links immer mit Passwort freigeben" (Standard: an).
+Im Passwort-Fenster gibt es dazu einen Haken „Mail-Links/Dateien in dieser
+Sitzung immer mit Passwort sichern" — standardmäßig an. Nimmst du ihn für
+eine Sitzung heraus, gilt das nur bis der Browser wieder geschlossen wird;
+beim nächsten Start ist der Haken wieder an.
 
 ## Funktionen
 
