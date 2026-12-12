@@ -156,9 +156,9 @@ def session_valid(cmd: str) -> bool:
         SESSION_TOKEN.unlink(missing_ok=True)
         return False
 
-def open_url_in_running_browser(cmd: str, url: str):
+def open_url_in_running_browser(cmd: str, url: str, real_path: str = ""):
     """Übergibt URL an bereits laufenden Browser (neuer Tab)."""
-    subprocess.Popen([cmd, url], start_new_session=True)
+    subprocess.Popen([real_path or cmd, url], start_new_session=True)
 
 def delete_all_browser_profiles():
     deleted = []
@@ -576,13 +576,17 @@ class SetupWizard(Gtk.Window):
 # ── Haupt-Sperr-Fenster ───────────────────────────────────────────────────────
 
 class LockWindow(Gtk.Window):
-    def __init__(self, browser_cmd: str, cfg: dict, url: str = ""):
+    def __init__(self, browser_cmd: str, cfg: dict, url: str = "", real_path: str = ""):
         meta = BROWSER_META.get(browser_cmd.split("/")[-1], {})
         browser_label = meta.get("label", browser_cmd)
         icon_name     = meta.get("icon", browser_cmd)
 
         super().__init__(title=f"Jarvis Browser Lock {browser_label}")
         self.browser_cmd = browser_cmd
+        # real_path: tatsächlicher Programmpfad (z.B. /usr/bin/chromium.real-browser).
+        # Nötig, wenn der Befehlsname selbst vom Lock belegt ist (Binär-Wrapper) —
+        # sonst würde der Start den Lock erneut aufrufen statt den echten Browser.
+        self.real_path = real_path or browser_cmd
         self.url = url
         self.cfg = cfg
         self.pin_buffer = ""
@@ -853,7 +857,7 @@ class LockWindow(Gtk.Window):
                     self.pw_entry.set_sensitive(True)
 
     def _launch_browser(self):
-        args = self.browser_cmd.split()
+        args = self.real_path.split()
         if self.url:
             args.append(self.url)
         proc = subprocess.Popen(args, start_new_session=True)
@@ -879,6 +883,15 @@ def main():
             cmd = arg.split("=", 1)[1]
             break
 
+    # Echter Programmpfad (--real=/usr/bin/chromium.real-browser), falls der
+    # Befehlsname selbst vom Lock belegt ist (Binär-Wrapper). Ohne --real wird
+    # cmd wie bisher über PATH aufgelöst (z.B. direkter Python-Test).
+    real_path = cmd
+    for arg in sys.argv[1:]:
+        if arg.startswith("--real="):
+            real_path = arg.split("=", 1)[1]
+            break
+
     # URL oder Dateipfad aus Argumenten lesen
     url = ""
     for arg in sys.argv[1:]:
@@ -891,13 +904,13 @@ def main():
 
     # Session gültig (Passwort wurde bereits eingegeben, Browser läuft noch) → direkt öffnen
     if session_valid(cmd):
-        args = cmd.split()
+        args = real_path.split()
         if url:
             args.append(url)
         subprocess.Popen(args, start_new_session=True)
         return
 
-    win = LockWindow(cmd, cfg, url=url)
+    win = LockWindow(cmd, cfg, url=url, real_path=real_path)
     win.show_all()
     Gtk.main()
 
