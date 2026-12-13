@@ -650,6 +650,7 @@ class LockWindow(Gtk.Window):
         self.info_label.set_name("info-label")
         outer.pack_start(self.info_label, False, False, 0)
 
+        # Haken ist IMMER sichtbar (nicht nur bei Links) — jedes Mal neu
         self._refresh_state()
 
     def _refresh_state(self):
@@ -872,8 +873,19 @@ def main():
             url = arg  # lokale Datei (PDF, PNG, JPEG usw.)
             break
 
-    # Immer Lock-Fenster zeigen — Passwort wird bei jedem Start verlangt.
-    # Das ist sicher und einfach, keine Session-Komplexität.
+    # Session gültig (Passwort wurde bereits eingegeben, Browser läuft noch) → direkt öffnen.
+    # Ausnahme: ein Link/Datei (z.B. aus Thunderbird) kann — je nach Haken im
+    # Lock-Fenster BEIM START DIESER SITZUNG — immer eine erneute Passwort-
+    # Freigabe verlangen, auch wenn der Browser schon entsperrt offen ist.
+    # Diese Wahl gilt nur bis der Browser wieder geschlossen wird; beim
+    # nächsten Start ist der Haken wieder an (sicherer Standard).
+    if session_valid(cmd) and not (url and session_confirm_links(cmd)):
+        args = real_path.split()
+        if url:
+            args.append(url)
+        subprocess.Popen(args, start_new_session=True)
+        return
+
     win = LockWindow(cmd, cfg, url=url, real_path=real_path)
     win.show_all()
     Gtk.main()
