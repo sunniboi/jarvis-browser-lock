@@ -12,6 +12,7 @@ from gi.repository import Gtk, Gdk, GLib, Pango
 import sys, os, json, hashlib, hmac, shutil, subprocess, secrets, psutil
 from pathlib import Path
 from datetime import datetime, timedelta
+from urllib.parse import urlsplit
 
 CONFIG_DIR  = Path.home() / ".config" / "browser-lock"
 STATE_FILE  = CONFIG_DIR / "state.json"
@@ -19,12 +20,27 @@ CONFIG_FILE = CONFIG_DIR / "config.json"
 DEBUG_LOG   = CONFIG_DIR / "debug.log"
 
 def _debug(msg: str):
+    """Nur für Fehlersuche. Schreibt nie den vollen Link (Query/Fragment
+    können Tokens oder persönliche Daten enthalten) und hält die Datei
+    nur für den Besitzer lesbar."""
     try:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        with open(DEBUG_LOG, "a") as f:
+        fd = os.open(DEBUG_LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a") as f:
             f.write(f"{datetime.now().isoformat(timespec='seconds')} {msg}\n")
     except Exception:
         pass
+
+def _redact_url(url: str) -> str:
+    """Nur Schema+Host fürs Debug-Log, nie Pfad/Query/Fragment (können
+    Mail-Tokens oder persönliche Daten enthalten)."""
+    if not url:
+        return ""
+    try:
+        parts = urlsplit(url)
+        return f"{parts.scheme}://{parts.netloc}" if parts.netloc else parts.scheme
+    except Exception:
+        return "<unparsable>"
 
 LOCK_AFTER        = 5
 DELETE_AFTER      = 10
@@ -960,7 +976,7 @@ def main():
     # Freigabe verlangen, auch wenn der Browser schon entsperrt offen ist.
     # Diese Wahl gilt nur bis der Browser wieder geschlossen wird; beim
     # nächsten Start ist der Haken wieder an (sicherer Standard).
-    _debug(f"main() cmd={cmd} real_path={real_path} url={url!r}")
+    _debug(f"main() cmd={cmd} real_path={real_path} has_url={bool(url)} url_host={_redact_url(url)}")
     if session_valid(cmd) and not (url and session_confirm_links(cmd)):
         args = real_path.split()
         if url:
