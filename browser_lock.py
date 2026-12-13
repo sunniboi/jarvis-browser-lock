@@ -832,7 +832,7 @@ class LockWindow(Gtk.Window):
         args = self.real_path.split()
         if self.url:
             args.append(self.url)
-        subprocess.Popen(args, start_new_session=True)
+        subprocess.Popen(args)
         Gtk.main_quit()
 
 
@@ -872,19 +872,6 @@ def main():
         if arg.startswith("/") and os.path.exists(arg):
             url = arg  # lokale Datei (PDF, PNG, JPEG usw.)
             break
-
-    # Session gültig (Passwort wurde bereits eingegeben, Browser läuft noch) → direkt öffnen.
-    # Ausnahme: ein Link/Datei (z.B. aus Thunderbird) kann — je nach Haken im
-    # Lock-Fenster BEIM START DIESER SITZUNG — immer eine erneute Passwort-
-    # Freigabe verlangen, auch wenn der Browser schon entsperrt offen ist.
-    # Diese Wahl gilt nur bis der Browser wieder geschlossen wird; beim
-    # nächsten Start ist der Haken wieder an (sicherer Standard).
-    if session_valid(cmd) and not (url and session_confirm_links(cmd)):
-        args = real_path.split()
-        if url:
-            args.append(url)
-        subprocess.Popen(args, start_new_session=True)
-        return
 
     win = LockWindow(cmd, cfg, url=url, real_path=real_path)
     win.show_all()
