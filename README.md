@@ -12,16 +12,10 @@
 Jarvis Browser Lock schützt alle Browser auf deinem Linux-Rechner mit einem Passwort.
 Ohne das Passwort kann kein Browser geöffnet werden — auch nicht per „Öffnen mit" für PDFs, Bilder oder Links.
 
-**Besonderer Schutz:** Klickst du in Thunderbird (E-Mail) versehentlich auf einen Link,
-öffnet sich kein Browser-Tab ohne deine Passwort-Freigabe — auch dann, wenn der
-Browser bereits entsperrt offen ist. Ein reiner Browserstart ohne Link nutzt eine
-bereits entsperrte Sitzung weiter (keine erneute Abfrage), damit man nicht bei
-jedem Klick auf das Browser-Icon neu entsperren muss.
-
-Im Passwort-Fenster gibt es dazu einen Haken „Mail-Links/Dateien in dieser
-Sitzung immer mit Passwort sichern" — standardmäßig an. Nimmst du ihn für
-eine Sitzung heraus, gilt das nur bis der Browser wieder geschlossen wird;
-beim nächsten Start ist der Haken wieder an.
+**Besonderer Schutz:** Klickst du in Thunderbird (E-Mail) versehentlich auf einen Link
+oder öffnest eine Datei (PDF, Bild usw.), öffnet sich kein Browser-Tab ohne deine 
+Passwort-Freigabe. Bei jedem Start — ob du direkt das Browser-Icon anklickst oder 
+eine Datei öffnest — wird das Passwort verlangt.
 
 ## Funktionen
 

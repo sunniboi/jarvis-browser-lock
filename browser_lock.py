@@ -12,35 +12,10 @@ from gi.repository import Gtk, Gdk, GLib, Pango
 import sys, os, json, hashlib, hmac, shutil, subprocess, secrets, psutil
 from pathlib import Path
 from datetime import datetime, timedelta
-from urllib.parse import urlsplit
 
 CONFIG_DIR  = Path.home() / ".config" / "browser-lock"
 STATE_FILE  = CONFIG_DIR / "state.json"
 CONFIG_FILE = CONFIG_DIR / "config.json"
-DEBUG_LOG   = CONFIG_DIR / "debug.log"
-
-def _debug(msg: str):
-    """Nur für Fehlersuche. Schreibt nie den vollen Link (Query/Fragment
-    können Tokens oder persönliche Daten enthalten) und hält die Datei
-    nur für den Besitzer lesbar."""
-    try:
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        fd = os.open(DEBUG_LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        with os.fdopen(fd, "a") as f:
-            f.write(f"{datetime.now().isoformat(timespec='seconds')} {msg}\n")
-    except Exception:
-        pass
-
-def _redact_url(url: str) -> str:
-    """Nur Schema+Host fürs Debug-Log, nie Pfad/Query/Fragment (können
-    Mail-Tokens oder persönliche Daten enthalten)."""
-    if not url:
-        return ""
-    try:
-        parts = urlsplit(url)
-        return f"{parts.scheme}://{parts.netloc}" if parts.netloc else parts.scheme
-    except Exception:
-        return "<unparsable>"
 
 LOCK_AFTER        = 5
 DELETE_AFTER      = 10
@@ -132,8 +107,6 @@ def save_config(cfg: dict):
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     CONFIG_FILE.write_text(json.dumps(cfg, indent=2))
 
-SESSION_TOKEN = CONFIG_DIR / "session.token"
-
 def is_browser_running(cmd: str) -> bool:
     """Prüft ob der Browser als sichtbarer Prozess läuft (kein reiner Hintergrundprozess)."""
     proc_name = BROWSER_PROCESS.get(cmd.split("/")[-1], cmd.split("/")[-1])
@@ -153,56 +126,6 @@ def is_browser_running(cmd: str) -> bool:
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             pass
     return False
-
-def write_session_token(cmd: str, pid: int, confirm_links: bool = True):
-    """Schreibt Token mit PID nach erfolgreicher Authentifizierung.
-    confirm_links gilt nur für DIESE Sitzung — stirbt der Prozess (Browser
-    geschlossen), verfällt der Token und beim nächsten Start gilt wieder
-    der sichere Standard (an)."""
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    SESSION_TOKEN.write_text(f"{cmd}\n{pid}\n{'1' if confirm_links else '0'}")
-    _debug(f"write_session_token cmd={cmd} pid={pid} confirm_links={confirm_links}")
-
-def session_valid(cmd: str) -> bool:
-    """Token gültig nur wenn genau die gestartete PID noch lebt."""
-    if not SESSION_TOKEN.exists():
-        return False
-    try:
-        lines = SESSION_TOKEN.read_text().strip().split("\n")
-        if len(lines) < 2:
-            SESSION_TOKEN.unlink(missing_ok=True)
-            return False
-        stored_cmd, stored_pid = lines[0], int(lines[1])
-        if stored_cmd != cmd:
-            _debug(f"session_valid cmd={cmd}: stored_cmd={stored_cmd} mismatch -> False")
-            return False
-        # Prüfen ob genau diese PID noch lebt
-        proc = psutil.Process(stored_pid)
-        if proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE:
-            _debug(f"session_valid cmd={cmd}: pid={stored_pid} status={proc.status()} -> True")
-            return True
-        _debug(f"session_valid cmd={cmd}: pid={stored_pid} not running -> False, lösche Token")
-        SESSION_TOKEN.unlink(missing_ok=True)
-        return False
-    except (psutil.NoSuchProcess, ValueError, Exception) as e:
-        _debug(f"session_valid cmd={cmd}: Exception {e!r} -> False, lösche Token")
-        SESSION_TOKEN.unlink(missing_ok=True)
-        return False
-
-def session_confirm_links(cmd: str) -> bool:
-    """Liefert die für die laufende Sitzung gewählte Einstellung
-    (Haken im Lock-Fenster). Standard: an (sicher), auch wenn das
-    Token kein drittes Feld hat (ältere Sitzung)."""
-    try:
-        lines = SESSION_TOKEN.read_text().strip().split("\n")
-        if len(lines) >= 3 and lines[0] == cmd:
-            result = lines[2] == "1"
-            _debug(f"session_confirm_links cmd={cmd}: lines={lines!r} -> {result}")
-            return result
-        _debug(f"session_confirm_links cmd={cmd}: lines={lines!r} -> True (kein 3. Feld/Mismatch)")
-    except Exception as e:
-        _debug(f"session_confirm_links cmd={cmd}: Exception {e!r} -> True")
-    return True
 
 def open_url_in_running_browser(cmd: str, url: str, real_path: str = ""):
     """Übergibt URL an bereits laufenden Browser (neuer Tab)."""
@@ -639,9 +562,6 @@ class LockWindow(Gtk.Window):
         self.cfg = cfg
         self.pin_buffer = ""
         self.pin_mode = cfg.get("pin_mode", False)
-        # Haken "Mail-Links sichern" — gilt nur für die kommende Sitzung,
-        # Standard immer an (sicher). Wird NICHT dauerhaft gespeichert.
-        self.confirm_links_choice = True
 
         self.set_default_size(300, 460)
         self.set_resizable(False)
@@ -730,24 +650,7 @@ class LockWindow(Gtk.Window):
         self.info_label.set_name("info-label")
         outer.pack_start(self.info_label, False, False, 0)
 
-        # Haken ist IMMER sichtbar (nicht nur bei Links) — jedes Mal neu
-        # gefragt, wirkt nur für diese Browser-Sitzung (bis Browser
-        # geschlossen wird), wird nicht dauerhaft gespeichert.
-        link_chk = Gtk.CheckButton(
-            label="Mail-Links/Dateien in dieser Sitzung\nimmer mit Passwort sichern"
-        )
-        link_chk.get_child().set_name("check-label")
-        link_chk.get_child().set_justify(Gtk.Justification.CENTER)
-        link_chk.set_halign(Gtk.Align.CENTER)
-        link_chk.set_active(True)
-        link_chk.connect("toggled", self._on_toggle_confirm_links)
-        outer.pack_start(link_chk, False, False, 10)
-        self.set_default_size(300, 500)
-
         self._refresh_state()
-
-    def _on_toggle_confirm_links(self, chk):
-        self.confirm_links_choice = chk.get_active()
 
     def _refresh_state(self):
         state = load_state()
@@ -928,8 +831,7 @@ class LockWindow(Gtk.Window):
         args = self.real_path.split()
         if self.url:
             args.append(self.url)
-        proc = subprocess.Popen(args, start_new_session=True)
-        write_session_token(self.browser_cmd, proc.pid, self.confirm_links_choice)
+        subprocess.Popen(args, start_new_session=True)
         Gtk.main_quit()
 
 
@@ -970,20 +872,8 @@ def main():
             url = arg  # lokale Datei (PDF, PNG, JPEG usw.)
             break
 
-    # Session gültig (Passwort wurde bereits eingegeben, Browser läuft noch) → direkt öffnen.
-    # Ausnahme: ein Link/Datei (z.B. aus Thunderbird) kann — je nach Haken im
-    # Lock-Fenster BEIM START DIESER SITZUNG — immer eine erneute Passwort-
-    # Freigabe verlangen, auch wenn der Browser schon entsperrt offen ist.
-    # Diese Wahl gilt nur bis der Browser wieder geschlossen wird; beim
-    # nächsten Start ist der Haken wieder an (sicherer Standard).
-    _debug(f"main() cmd={cmd} real_path={real_path} has_url={bool(url)} url_host={_redact_url(url)}")
-    if session_valid(cmd) and not (url and session_confirm_links(cmd)):
-        args = real_path.split()
-        if url:
-            args.append(url)
-        subprocess.Popen(args, start_new_session=True)
-        return
-
+    # Immer Lock-Fenster zeigen — Passwort wird bei jedem Start verlangt.
+    # Das ist sicher und einfach, keine Session-Komplexität.
     win = LockWindow(cmd, cfg, url=url, real_path=real_path)
     win.show_all()
     Gtk.main()
