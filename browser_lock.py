@@ -16,6 +16,15 @@ from datetime import datetime, timedelta
 CONFIG_DIR  = Path.home() / ".config" / "browser-lock"
 STATE_FILE  = CONFIG_DIR / "state.json"
 CONFIG_FILE = CONFIG_DIR / "config.json"
+DEBUG_LOG   = CONFIG_DIR / "debug.log"
+
+def _debug(msg: str):
+    try:
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        with open(DEBUG_LOG, "a") as f:
+            f.write(f"{datetime.now().isoformat(timespec='seconds')} {msg}\n")
+    except Exception:
+        pass
 
 LOCK_AFTER        = 5
 DELETE_AFTER      = 10
@@ -136,6 +145,7 @@ def write_session_token(cmd: str, pid: int, confirm_links: bool = True):
     der sichere Standard (an)."""
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     SESSION_TOKEN.write_text(f"{cmd}\n{pid}\n{'1' if confirm_links else '0'}")
+    _debug(f"write_session_token cmd={cmd} pid={pid} confirm_links={confirm_links}")
 
 def session_valid(cmd: str) -> bool:
     """Token gültig nur wenn genau die gestartete PID noch lebt."""
@@ -148,14 +158,18 @@ def session_valid(cmd: str) -> bool:
             return False
         stored_cmd, stored_pid = lines[0], int(lines[1])
         if stored_cmd != cmd:
+            _debug(f"session_valid cmd={cmd}: stored_cmd={stored_cmd} mismatch -> False")
             return False
         # Prüfen ob genau diese PID noch lebt
         proc = psutil.Process(stored_pid)
         if proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE:
+            _debug(f"session_valid cmd={cmd}: pid={stored_pid} status={proc.status()} -> True")
             return True
+        _debug(f"session_valid cmd={cmd}: pid={stored_pid} not running -> False, lösche Token")
         SESSION_TOKEN.unlink(missing_ok=True)
         return False
-    except (psutil.NoSuchProcess, ValueError, Exception):
+    except (psutil.NoSuchProcess, ValueError, Exception) as e:
+        _debug(f"session_valid cmd={cmd}: Exception {e!r} -> False, lösche Token")
         SESSION_TOKEN.unlink(missing_ok=True)
         return False
 
@@ -166,9 +180,12 @@ def session_confirm_links(cmd: str) -> bool:
     try:
         lines = SESSION_TOKEN.read_text().strip().split("\n")
         if len(lines) >= 3 and lines[0] == cmd:
-            return lines[2] == "1"
-    except Exception:
-        pass
+            result = lines[2] == "1"
+            _debug(f"session_confirm_links cmd={cmd}: lines={lines!r} -> {result}")
+            return result
+        _debug(f"session_confirm_links cmd={cmd}: lines={lines!r} -> True (kein 3. Feld/Mismatch)")
+    except Exception as e:
+        _debug(f"session_confirm_links cmd={cmd}: Exception {e!r} -> True")
     return True
 
 def open_url_in_running_browser(cmd: str, url: str, real_path: str = ""):
@@ -943,6 +960,7 @@ def main():
     # Freigabe verlangen, auch wenn der Browser schon entsperrt offen ist.
     # Diese Wahl gilt nur bis der Browser wieder geschlossen wird; beim
     # nächsten Start ist der Haken wieder an (sicherer Standard).
+    _debug(f"main() cmd={cmd} real_path={real_path} url={url!r}")
     if session_valid(cmd) and not (url and session_confirm_links(cmd)):
         args = real_path.split()
         if url:
