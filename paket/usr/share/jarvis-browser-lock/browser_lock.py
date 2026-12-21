@@ -928,10 +928,15 @@ def verify_setup_auth(cfg: dict, entered: str, state: dict = None) -> bool:
         return False
     if _verify(entered, cfg["super_hash"], cfg["super_salt"]):
         return True
-    if not _is_locked(state) and _verify(entered, cfg["pw_hash"], cfg["pw_salt"]):
+    if _is_locked(state):
+        return False  # bei aktiver Sperre: nichts zaehlen, normales Passwort nicht pruefen
+    if _verify(entered, cfg["pw_hash"], cfg["pw_salt"]):
         return True
-    state["attempts"] = state.get("attempts", 0) + 1
-    if state["attempts"] >= LOCK_AFTER and not _is_locked(state):
+    # Setup-Fehlversuche loesen nur die Sperre aus und treiben den Zaehler nie in Richtung Loeschung
+    attempts = state.get("attempts", 0)
+    if attempts < LOCK_AFTER:
+        state["attempts"] = attempts + 1
+    if state["attempts"] >= LOCK_AFTER:
         state["locked_until"] = (datetime.now() + timedelta(minutes=LOCK_DURATION_MIN)).isoformat()
     save_state(state)
     return False
