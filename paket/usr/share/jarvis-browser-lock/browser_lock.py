@@ -908,14 +908,33 @@ class LockWindow(Gtk.Window):
 
 # ── Einstiegspunkt ────────────────────────────────────────────────────────────
 
-def verify_setup_auth(cfg: dict, entered: str) -> bool:
-    """Neu einrichten darf nur, wer das aktuelle Passwort oder das Superpasswort kennt."""
+def _is_locked(state: dict) -> bool:
+    until = state.get("locked_until")
+    if not until:
+        return False
+    try:
+        return datetime.fromisoformat(until) > datetime.now()
+    except ValueError:
+        return True
+
+def verify_setup_auth(cfg: dict, entered: str, state: dict = None) -> bool:
+    """Neu einrichten darf nur, wer das Superpasswort kennt -- oder bei aktiver Sperre gar nicht,
+    sonst auch das normale Passwort. Fehlversuche werden gespeichert und zaehlen zur Sperre."""
     if not all(k in cfg for k in ("pw_hash", "pw_salt", "super_hash", "super_salt")):
-        return True  # unvollständige Konfiguration: Einrichtung erlauben
+        return True  # unvollstaendige Konfiguration: Einrichtung erlauben
+    if state is None:
+        state = load_state()
     if not entered:
         return False
-    return (_verify(entered, cfg["pw_hash"], cfg["pw_salt"])
-            or _verify(entered, cfg["super_hash"], cfg["super_salt"]))
+    if _verify(entered, cfg["super_hash"], cfg["super_salt"]):
+        return True
+    if not _is_locked(state) and _verify(entered, cfg["pw_hash"], cfg["pw_salt"]):
+        return True
+    state["attempts"] = state.get("attempts", 0) + 1
+    if state["attempts"] >= LOCK_AFTER and not _is_locked(state):
+        state["locked_until"] = (datetime.now() + timedelta(minutes=LOCK_DURATION_MIN)).isoformat()
+    save_state(state)
+    return False
 
 def ask_setup_auth(cfg: dict) -> bool:
     for _ in range(3):
@@ -925,6 +944,8 @@ def ask_setup_auth(cfg: dict) -> bool:
             buttons=Gtk.ButtonsType.OK_CANCEL,
             text="Neu einrichten: aktuelles Passwort oder Superpasswort eingeben",
         )
+        if _is_locked(load_state()):
+            dlg.format_secondary_text("Gesperrt: nur das Superpasswort wird angenommen.")
         entry = Gtk.Entry(visibility=False)
         entry.set_activates_default(True)
         dlg.set_default_response(Gtk.ResponseType.OK)

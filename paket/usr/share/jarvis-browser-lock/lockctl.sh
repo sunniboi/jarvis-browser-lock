@@ -2,6 +2,7 @@
 # Jarvis Browser Lock — Systemstarter sperren (apply) und zurückstellen (remove).
 # Aufruf als root:  lockctl.sh apply|remove      (LOCK_ROOT=/pfad nur für Tests)
 set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH
 ROOT="${LOCK_ROOT:-}"
 APPS="$ROOT/usr/share/applications"
 LOCK="/usr/share/jarvis-browser-lock/browser_lock.py"
@@ -17,9 +18,15 @@ ENTRIES=(
 
 # Nur Programme prüfen, die root gehören und nicht für Gruppe/Andere beschreibbar sind.
 trusted() {
-  local t
+  local t d
   t="$(readlink -f "$1")" || return 1
-  [ "$(stat -c %u "$t")" = 0 ] && [ -z "$(find "$t" -maxdepth 0 -perm /022)" ]
+  d="$t"
+  while :; do
+    [ "$(stat -c %u "$d")" = 0 ] && [ -z "$(find "$d" -maxdepth 0 -perm /022)" ] || return 1
+    [ "$d" = / ] && break
+    d="$(dirname "$d")"
+  done
+  return 0
 }
 
 find_real() {
