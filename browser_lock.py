@@ -713,10 +713,9 @@ class LockWindow(Gtk.Window):
             if remaining > 0:
                 mins = int(remaining // 60) + 1
                 self.error_label.set_text(
-                    f"⛔ Gesperrt — noch {mins} Minuten warten."
+                    f"⛔ Gesperrt — noch {mins} Minuten warten.\n"
+                    "Nur das Superpasswort funktioniert jetzt."
                 )
-                if self.pw_entry:
-                    self.pw_entry.set_sensitive(False)
                 GLib.timeout_add(10_000, self._refresh_state)
                 return
             else:
@@ -726,9 +725,13 @@ class LockWindow(Gtk.Window):
         attempts = state.get("attempts", 0)
         if attempts > 0:
             remaining_del = DELETE_AFTER - attempts
-            self.info_label.set_text(
-                f"Versuche bis zur Löschung ALLER Profile: {remaining_del}"
-            )
+            text = (f"Versuche bis zur Löschung ALLER Profile: {remaining_del}\n"
+                    "Notfall: Superpasswort eingeben setzt den Zähler zurück.")
+            if attempts >= LOCK_AFTER + 2:
+                text = (f"⚠️ ACHTUNG: noch {remaining_del} Fehlversuche, dann werden ALLE "
+                        "Browser-Profile auf diesem Rechner GELÖSCHT!\n"
+                        "Gib jetzt das Superpasswort ein, um das zu verhindern.")
+            self.info_label.set_text(text)
 
     def _on_key(self, _btn, label: str):
         if label == "⌫":
@@ -808,6 +811,7 @@ class LockWindow(Gtk.Window):
             self.error_label.set_text(
                 f"❌ Falsches Passwort!  Noch {remaining} Versuche bis zur Profil-Löschung."
             )
+            self._refresh_state()
 
         if self.pw_entry:
             self.pw_entry.set_text("")
@@ -826,14 +830,35 @@ class LockWindow(Gtk.Window):
         )
         dlg.format_secondary_text(
             f"{DELETE_AFTER} falsche Versuche wurden registriert.\n\n"
-            "In 10 Sekunden werden ALLE Browser-Profile auf diesem Rechner\n"
+            "Es werden ALLE Browser-Profile auf diesem Rechner\n"
             "unwiderruflich gelöscht:\n"
             "  Chrome, Opera, Firefox, Chromium, Brave, Vivaldi, Edge\n\n"
             "Nur das Superpasswort kann die Löschung abwenden.\n"
-            "Gib es im Hauptfenster ein, bevor du hier OK drückst."
+            "Gib es hier ein und drücke \"Löschung abwenden\"."
         )
+        sp_entry = Gtk.Entry(visibility=False)
+        sp_entry.set_placeholder_text("Superpasswort")
+        sp_entry.set_activates_default(True)
+        dlg.get_content_area().pack_end(sp_entry, False, False, 6)
         dlg.add_button("Jetzt löschen", Gtk.ResponseType.OK)
-        dlg.run()
+        dlg.add_button("Löschung abwenden", Gtk.ResponseType.APPLY)
+        dlg.set_default_response(Gtk.ResponseType.APPLY)
+        dlg.show_all()
+        while True:
+            resp = dlg.run()
+            if resp == Gtk.ResponseType.APPLY:
+                if _verify(sp_entry.get_text(), self.cfg["super_hash"], self.cfg["super_salt"]):
+                    dlg.destroy()
+                    state["attempts"] = 0
+                    state["locked_until"] = None
+                    save_state(state)
+                    self._refresh_state()
+                    return
+                sp_entry.set_text("")
+                dlg.format_secondary_text("❌ Falsches Superpasswort. Noch einmal versuchen\n"
+                                          "oder \"Jetzt löschen\" wählen.")
+                continue
+            break
         dlg.destroy()
 
         deleted = delete_all_browser_profiles()
