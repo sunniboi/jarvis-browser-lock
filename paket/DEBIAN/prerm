@@ -1,0 +1,9 @@
+#!/bin/bash
+set -e
+case "$1" in
+  remove|deconfigure)
+    echo "Jarvis Browser Lock: Browser-Starter werden zurückgestellt ..."
+    /usr/share/jarvis-browser-lock/lockctl.sh remove || true
+    ;;
+esac
+exit 0

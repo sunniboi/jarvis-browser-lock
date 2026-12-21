@@ -9,7 +9,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Gdk, GLib, Pango
 
-import sys, os, json, hashlib, hmac, shutil, subprocess, secrets, psutil
+import sys, os, json, hashlib, hmac, shutil, shlex, subprocess, secrets, psutil
 from pathlib import Path
 from datetime import datetime, timedelta
 
@@ -77,19 +77,26 @@ def _sign(data: str, secret: str) -> str:
 
 # ── State ────────────────────────────────────────────────────────────────────
 
+def _tampered_state() -> dict:
+    # Beschädigte oder unsignierte Statusdatei: 30 Minuten sperren, aber NIE
+    # direkt in die Profil-Löschung springen. Das Superpasswort setzt zurück.
+    until = datetime.now() + timedelta(minutes=LOCK_DURATION_MIN)
+    return {"attempts": LOCK_AFTER, "locked_until": until.isoformat(), "deleted": False}
+
 def load_state() -> dict:
     if not STATE_FILE.exists():
         return {"attempts": 0, "locked_until": None, "deleted": False}
-    raw = STATE_FILE.read_text()
-    lines = raw.strip().split("\n")
-    if len(lines) < 2:
-        return {"attempts": DELETE_AFTER, "locked_until": None, "deleted": False}
-    data_line, sig_line = lines[0], lines[1]
-    cfg = load_config()
-    expected = _sign(data_line, cfg.get("secret", ""))
-    if not hmac.compare_digest(sig_line, expected):
-        return {"attempts": DELETE_AFTER, "locked_until": None, "deleted": False}
-    return json.loads(data_line)
+    try:
+        lines = STATE_FILE.read_text().strip().split("\n")
+        if len(lines) < 2:
+            return _tampered_state()
+        data_line, sig_line = lines[0], lines[1]
+        expected = _sign(data_line, load_config().get("secret", ""))
+        if not hmac.compare_digest(sig_line, expected):
+            return _tampered_state()
+        return json.loads(data_line)
+    except (OSError, ValueError):
+        return _tampered_state()
 
 def save_state(state: dict):
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -130,6 +137,30 @@ def is_browser_running(cmd: str) -> bool:
 def open_url_in_running_browser(cmd: str, url: str, real_path: str = ""):
     """Übergibt URL an bereits laufenden Browser (neuer Tab)."""
     subprocess.Popen([real_path or cmd, url], start_new_session=True)
+
+def start_browser(real_path: str, url: str = "", wait: float = 1.5):
+    """Startet den Browser. Gibt (True, "") oder (False, Fehlertext) zurück.
+    Ein Browser, der innerhalb von `wait` Sekunden mit Fehlercode endet, gilt als nicht gestartet."""
+    args = shlex.split(real_path)
+    if not args:
+        return False, "Kein Browser-Befehl angegeben."
+    exe = shutil.which(args[0])
+    if exe is None:
+        return False, f"Programm nicht gefunden: {args[0]}"
+    args[0] = exe
+    if url:
+        args.append(url)
+    try:
+        proc = subprocess.Popen(args, start_new_session=True)
+    except OSError as e:
+        return False, f"Start fehlgeschlagen: {e}"
+    try:
+        code = proc.wait(timeout=wait)
+    except subprocess.TimeoutExpired:
+        return True, ""
+    if code == 0:
+        return True, ""
+    return False, f"Der Browser beendete sich sofort mit Fehlercode {code}."
 
 def delete_all_browser_profiles():
     deleted = []
@@ -829,10 +860,23 @@ class LockWindow(Gtk.Window):
                     self.pw_entry.set_sensitive(True)
 
     def _launch_browser(self):
-        args = self.real_path.split()
-        if self.url:
-            args.append(self.url)
-        subprocess.Popen(args)
+        self.hide()
+        while Gtk.events_pending():
+            Gtk.main_iteration()
+        ok, msg = start_browser(self.real_path, self.url)
+        if not ok:
+            dlg = Gtk.MessageDialog(
+                flags=Gtk.DialogFlags.MODAL,
+                message_type=Gtk.MessageType.ERROR,
+                buttons=Gtk.ButtonsType.OK,
+                text="Browser konnte nicht gestartet werden",
+            )
+            dlg.format_secondary_text(
+                f"{msg}\n\nBefehl: {self.real_path}\n"
+                "Zum Prüfen den Befehl im Terminal ausführen."
+            )
+            dlg.run()
+            dlg.destroy()
         Gtk.main_quit()
 
 

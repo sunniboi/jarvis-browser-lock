@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Name=Jarvis Browser Lock — Einrichtung
+Comment=Passwortschutz für die Browser einrichten
+Exec=jarvis-browser-lock --setup
+Icon=security-high
+Terminal=false
+Type=Application
+Categories=Settings;Security;

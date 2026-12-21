@@ -1,0 +1,10 @@
+#!/bin/bash
+set -e
+case "$1" in
+  configure)
+    echo "Jarvis Browser Lock: Browser-Starter werden gesperrt ..."
+    /usr/share/jarvis-browser-lock/lockctl.sh apply || true
+    echo "Einrichten (Passwort): jarvis-browser-lock --setup"
+    ;;
+esac
+exit 0

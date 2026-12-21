@@ -1,0 +1,6 @@
+Jarvis Browser Lock 1.1.0
+Installieren:  sudo dpkg -i jarvis-browser-lock_1.1.0_all.deb   (sperrt die Browser-Starter)
+Einrichten:    jarvis-browser-lock --setup
+Entfernen:     sudo dpkg -r jarvis-browser-lock                  (stellt die Starter zurück)
+Protokoll:     die Ausgabe von dpkg zeigt pro Browser, was geändert wurde.
+Hinweis: Passwortdaten liegen in ~/.config/browser-lock und bleiben beim Entfernen erhalten.

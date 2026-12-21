@@ -2,7 +2,7 @@
 # Ändert die System-.desktop-Dateien damit der Lock für ALLE Browser greift.
 # Einmalig mit sudo ausführen.
 
-LOCK="/home/sohndesvolkes/Downloads/Jarvis/JArvis Linux Distribution mit KI/Originale/browser-lock/browser_lock.py"
+LOCK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/browser_lock.py"
 
 declare -A BROWSERS=(
     ["opera.desktop"]="opera"

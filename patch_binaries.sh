@@ -47,6 +47,14 @@ for NAME in "${!BROWSERS[@]}"; do
             if [ -f "$ORIG" ]; then
                 sudo mv "$ORIG" "$REAL"
                 echo "↩️  $NAME zurückgesetzt"
+            else
+                # Sicherung fehlt: Originaldatei über das Paket wiederherstellen
+                PKG="$(dpkg -S "$REAL" 2>/dev/null | head -1 | cut -d: -f1)"
+                if [ -n "$PKG" ] && sudo apt-get install --reinstall -y "$PKG"; then
+                    echo "↩️  $NAME über apt --reinstall $PKG wiederhergestellt"
+                else
+                    echo "⚠️  $NAME: Sicherung fehlt und kein Paket gefunden ($REAL)"
+                fi
             fi
         else
             echo "✅ $NAME schon gesperrt — übersprungen"

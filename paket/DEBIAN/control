@@ -1,0 +1,17 @@
+Package: jarvis-browser-lock
+Version: 1.1.0
+Section: utils
+Priority: optional
+Architecture: all
+Depends: python3, python3-gi, gir1.2-gtk-3.0, python3-psutil
+Maintainer: Detlef Römmert <R-S-R@web.de>
+Homepage: https://github.com/sunniboi/jarvis-browser-lock
+Description: Jarvis Browser Lock — Passwortschutz für Browser
+ Passwort- oder PIN-Abfrage vor dem Start von Opera, Chrome, Firefox,
+ Chromium und Vivaldi.
+ .
+  * 5 Fehlversuche: 30 Minuten Sperre
+  * 10 Fehlversuche: Löschung aller Browser-Profile (mit Warnung)
+  * Superpasswort zur Notfall-Wiederherstellung
+  * Fehlerdialog, wenn der Browser nach dem Passwort nicht startet
+  * Installation sperrt die Starter, Entfernen stellt sie wieder her
