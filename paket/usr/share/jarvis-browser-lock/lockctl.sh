@@ -15,11 +15,18 @@ ENTRIES=(
   "vivaldi-stable.desktop|vivaldi|vivaldi-stable vivaldi"
 )
 
+# Nur Programme prüfen, die root gehören und nicht für Gruppe/Andere beschreibbar sind.
+trusted() {
+  local t
+  t="$(readlink -f "$1")" || return 1
+  [ "$(stat -c %u "$t")" = 0 ] && [ -z "$(find "$t" -maxdepth 0 -perm /022)" ]
+}
+
 find_real() {
   local c p
   for c in $1; do
     p="$(command -v "$c" 2>/dev/null)" || continue
-    [ -n "$p" ] && timeout 15 "$p" --version >/dev/null 2>&1 && { echo "$p"; return 0; }
+    [ -n "$p" ] && trusted "$p" && timeout 15 "$p" --version >/dev/null 2>&1 && { echo "$p"; return 0; }
   done
   return 1
 }
@@ -54,12 +61,6 @@ remove() {
     elif [ -f "$F" ] && grep -q "$LOCK" "$F"; then
       echo "  WARNUNG $NAME: gepatcht, aber keine Sicherung. Wiederherstellen: apt-get install --reinstall <Paket des Browsers>"
     fi
-  done
-  for H in "$ROOT"/home/*/.local/share/applications "$ROOT"/root/.local/share/applications; do
-    [ -d "$H" ] || continue
-    for f in "$H"/*.desktop; do
-      [ -f "$f" ] && grep -q "$LOCK" "$f" && mv "$f" "$f.lock-entfernt" && echo "  Benutzerstarter beiseite gelegt: $f.lock-entfernt"
-    done
   done
   command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null
   return 0

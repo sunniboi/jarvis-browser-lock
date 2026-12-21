@@ -98,12 +98,23 @@ def load_state() -> dict:
     except (OSError, ValueError):
         return _tampered_state()
 
-def save_state(state: dict):
+def _private_dir():
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(CONFIG_DIR, 0o700)
+
+def _write_private(path: Path, text: str):
+    """Schreibt eine Datei, die nur der Besitzer lesen darf (Passwort-Hashes, Signatur-Geheimnis)."""
+    _private_dir()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+
+def save_state(state: dict):
     cfg = load_config()
     data_line = json.dumps(state)
     sig = _sign(data_line, cfg.get("secret", ""))
-    STATE_FILE.write_text(data_line + "\n" + sig + "\n")
+    _write_private(STATE_FILE, data_line + "\n" + sig + "\n")
 
 def load_config() -> dict:
     if not CONFIG_FILE.exists():
@@ -111,8 +122,7 @@ def load_config() -> dict:
     return json.loads(CONFIG_FILE.read_text())
 
 def save_config(cfg: dict):
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(json.dumps(cfg, indent=2))
+    _write_private(CONFIG_FILE, json.dumps(cfg, indent=2))
 
 def is_browser_running(cmd: str) -> bool:
     """Prüft ob der Browser als sichtbarer Prozess läuft (kein reiner Hintergrundprozess)."""
@@ -752,6 +762,22 @@ class LockWindow(Gtk.Window):
             self._recovery_menu(state)
             return
 
+        # Aktive Sperre gilt auch für das normale Passwort (und die PIN-Tastatur)
+        until = state.get("locked_until")
+        if until:
+            try:
+                locked = datetime.fromisoformat(until) > datetime.now()
+            except ValueError:
+                locked = True
+            if locked:
+                self.error_label.set_text("⛔ Gesperrt — bitte warten.")
+                if self.pw_entry:
+                    self.pw_entry.set_text("")
+                else:
+                    self.pin_buffer = ""
+                    self._update_dots()
+                return
+
         # Richtiges Passwort?
         if _verify(entered, self.cfg["pw_hash"], self.cfg["pw_salt"]):
             state["attempts"] = 0
@@ -882,8 +908,41 @@ class LockWindow(Gtk.Window):
 
 # ── Einstiegspunkt ────────────────────────────────────────────────────────────
 
+def verify_setup_auth(cfg: dict, entered: str) -> bool:
+    """Neu einrichten darf nur, wer das aktuelle Passwort oder das Superpasswort kennt."""
+    if not all(k in cfg for k in ("pw_hash", "pw_salt", "super_hash", "super_salt")):
+        return True  # unvollständige Konfiguration: Einrichtung erlauben
+    if not entered:
+        return False
+    return (_verify(entered, cfg["pw_hash"], cfg["pw_salt"])
+            or _verify(entered, cfg["super_hash"], cfg["super_salt"]))
+
+def ask_setup_auth(cfg: dict) -> bool:
+    for _ in range(3):
+        dlg = Gtk.MessageDialog(
+            flags=Gtk.DialogFlags.MODAL,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.OK_CANCEL,
+            text="Neu einrichten: aktuelles Passwort oder Superpasswort eingeben",
+        )
+        entry = Gtk.Entry(visibility=False)
+        entry.set_activates_default(True)
+        dlg.set_default_response(Gtk.ResponseType.OK)
+        dlg.get_content_area().pack_end(entry, False, False, 6)
+        dlg.show_all()
+        resp = dlg.run()
+        text = entry.get_text()
+        dlg.destroy()
+        if resp != Gtk.ResponseType.OK:
+            return False
+        if verify_setup_auth(cfg, text):
+            return True
+    return False
+
 def main():
     cfg = load_config()
+    if cfg and "--setup" in sys.argv and not ask_setup_auth(cfg):
+        return
     if not cfg or "--setup" in sys.argv:
         wizard = SetupWizard()
         Gtk.main()
