@@ -4,7 +4,8 @@
 # findet jeden verbliebenen Wrapper im System, nicht nur an den erwarteten Pfaden.
 set -u
 
-LOG="/tmp/jarvis-browser-lock-uninstall.log"
+LOG="/var/log/jarvis-browser-lock-uninstall.log"
+umask 077
 exec > >(tee "$LOG") 2>&1
 
 echo "=== Jarvis Browser Lock — Deinstallation ==="
