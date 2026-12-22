@@ -1,0 +1,12 @@
+Package: jarvis-browser-lock-uninstaller
+Version: 1.0
+Architecture: all
+Depends: policykit-1
+Maintainer: Jarvis <noreply@local>
+Description: Deinstallationsprogramm für Jarvis Browser Lock
+ Entfernt Jarvis Browser Lock vollständig per Mausklick.
+ Erscheint im Startmenü als "Jarvis Browser Lock entfernen", fragt
+ per Passwort-Dialog nach Admin-Rechten (kein Terminal nötig) und
+ setzt alle Browser und Desktop-Icons wieder auf den Originalzustand
+ zurück — unabhängig davon, in welchem Zustand die Browser-Lock-
+ Installation gerade ist.

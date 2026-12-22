@@ -1,0 +1,5 @@
+#!/bin/bash
+set -e
+chmod +x /usr/local/bin/jarvis-browser-lock-uninstall.sh
+update-desktop-database /usr/share/applications 2>/dev/null || true
+exit 0

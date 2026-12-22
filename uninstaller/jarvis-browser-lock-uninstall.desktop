@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Jarvis Browser Lock entfernen
+Comment=Entfernt den Browser-Passwortschutz komplett (Passwort-Dialog, kein Terminal nötig)
+Exec=pkexec /usr/local/bin/jarvis-browser-lock-uninstall.sh
+Icon=edit-delete
+Terminal=false
+Categories=System;
+NoDisplay=false
