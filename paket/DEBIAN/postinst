@@ -2,6 +2,12 @@
 set -e
 case "$1" in
   configure)
+    # Altlast von Version 1.0.x: Watchdog-Dateien (Funktion entfaellt, Dateien zeigen sonst ins Leere)
+    for u in jarvis-browser-lock.path jarvis-browser-lock.service; do
+        rm -f "/etc/systemd/user/$u"
+    done
+    rm -f /etc/systemd/user/default.target.wants/jarvis-browser-lock.path
+    systemctl daemon-reload 2>/dev/null || true
     echo "Jarvis Browser Lock: Browser-Starter werden gesperrt ..."
     /usr/share/jarvis-browser-lock/lockctl.sh apply || true
     echo "Einrichten (Passwort): jarvis-browser-lock --setup"
