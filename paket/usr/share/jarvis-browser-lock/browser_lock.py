@@ -299,7 +299,9 @@ class SetupWizard(Gtk.Window):
             "Was passiert bei zu vielen falschen Eingaben:\n"
             "  • 5 Fehlversuche  →  Browser für 30 Minuten gesperrt\n"
             "  • 10 Fehlversuche →  ALLE Browser-Profile auf diesem Rechner\n"
-            "                        werden unwiderruflich GELÖSCHT\n\n"
+            "                        werden unwiderruflich GELÖSCHT\n"
+            f"  • {SUPER_DELETE_AFTER} falsche Eingaben während der Sperre (oder im letzten\n"
+            "    Warnfenster) →  ebenfalls sofort GELÖSCHT\n\n"
             "Das einzige Mittel gegen die Löschung ist das SUPERPASSWORT.\n"
             "Ohne Superpasswort gibt es KEINE Wiederherstellung.\n\n"
             "Verlierst du das Superpasswort, verlierst du alle Browser-Daten."
@@ -716,7 +718,8 @@ class LockWindow(Gtk.Window):
                 self.error_label.set_text(
                     f"⛔ Gesperrt — noch {mins} Minuten warten.\n"
                     "Nur das Superpasswort funktioniert jetzt.\n"
-                    f"ACHTUNG: {SUPER_DELETE_AFTER} falsche Eingaben, dann werden ALLE Profile gelöscht."
+                    f"ACHTUNG: noch {max(SUPER_DELETE_AFTER - state.get('super_fails', 0), 0)} falsche Eingaben, "
+                    "dann werden ALLE Profile gelöscht."
                 )
                 GLib.timeout_add(10_000, self._refresh_state)
                 return
@@ -789,6 +792,7 @@ class LockWindow(Gtk.Window):
         # Richtiges Passwort?
         if _verify(entered, self.cfg["pw_hash"], self.cfg["pw_salt"]):
             state["attempts"] = 0
+            state["super_fails"] = 0
             state["locked_until"] = None
             save_state(state)
             self._launch_browser()
@@ -806,6 +810,7 @@ class LockWindow(Gtk.Window):
         if attempts >= LOCK_AFTER:
             until = datetime.now() + timedelta(minutes=LOCK_DURATION_MIN)
             state["locked_until"] = until.isoformat()
+            state["super_fails"] = 0
             save_state(state)
             self.error_label.set_text(
                 f"⛔ {LOCK_AFTER} Fehlversuche — gesperrt für {LOCK_DURATION_MIN} Minuten!"
