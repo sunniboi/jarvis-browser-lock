@@ -19,6 +19,7 @@ CONFIG_FILE = CONFIG_DIR / "config.json"
 
 LOCK_AFTER        = 5
 DELETE_AFTER      = 10
+SUPER_DELETE_AFTER = 3   # falsche Eingaben waehrend der Sperre bzw. im Letzte-Warnung-Dialog
 LOCK_DURATION_MIN = 30
 
 # Originale Icons und Anzeigenamen der Browser
@@ -714,7 +715,8 @@ class LockWindow(Gtk.Window):
                 mins = int(remaining // 60) + 1
                 self.error_label.set_text(
                     f"⛔ Gesperrt — noch {mins} Minuten warten.\n"
-                    "Nur das Superpasswort funktioniert jetzt."
+                    "Nur das Superpasswort funktioniert jetzt.\n"
+                    f"ACHTUNG: {SUPER_DELETE_AFTER} falsche Eingaben, dann werden ALLE Profile gelöscht."
                 )
                 GLib.timeout_add(10_000, self._refresh_state)
                 return
@@ -773,12 +775,15 @@ class LockWindow(Gtk.Window):
             except ValueError:
                 locked = True
             if locked:
-                self.error_label.set_text("⛔ Gesperrt — bitte warten.")
                 if self.pw_entry:
                     self.pw_entry.set_text("")
                 else:
                     self.pin_buffer = ""
                     self._update_dots()
+                if _verify(entered, self.cfg["pw_hash"], self.cfg["pw_salt"]):
+                    self.error_label.set_text("⛔ Gesperrt — bitte warten. Nur das Superpasswort funktioniert jetzt.")
+                else:
+                    self._super_fail(state)
                 return
 
         # Richtiges Passwort?
@@ -850,17 +855,39 @@ class LockWindow(Gtk.Window):
                 if _verify(sp_entry.get_text(), self.cfg["super_hash"], self.cfg["super_salt"]):
                     dlg.destroy()
                     state["attempts"] = 0
+                    state["super_fails"] = 0
                     state["locked_until"] = None
                     save_state(state)
                     self._refresh_state()
                     return
                 sp_entry.set_text("")
-                dlg.format_secondary_text("❌ Falsches Superpasswort. Noch einmal versuchen\n"
-                                          "oder \"Jetzt löschen\" wählen.")
+                state["super_fails"] = state.get("super_fails", 0) + 1
+                save_state(state)
+                left = SUPER_DELETE_AFTER - state["super_fails"]
+                if left <= 0:
+                    break
+                dlg.format_secondary_text(f"❌ Falsches Superpasswort. Noch {left} Versuche,\n"
+                                          "danach wird sofort gelöscht.")
                 continue
             break
         dlg.destroy()
 
+        self._delete_now(state)
+
+    def _super_fail(self, state: dict) -> bool:
+        """Falsche Eingabe waehrend der Sperre: zaehlt gegen das Superpasswort-Limit."""
+        state["super_fails"] = state.get("super_fails", 0) + 1
+        save_state(state)
+        if state["super_fails"] >= SUPER_DELETE_AFTER:
+            self._delete_now(state)
+            return True
+        left = SUPER_DELETE_AFTER - state["super_fails"]
+        self.error_label.set_text(
+            f"❌ Falsches Superpasswort! Noch {left} Versuch(e), dann werden ALLE Browser-Profile gelöscht."
+        )
+        return False
+
+    def _delete_now(self, state: dict):
         deleted = delete_all_browser_profiles()
         state["deleted"] = True
         save_state(state)
@@ -899,6 +926,7 @@ class LockWindow(Gtk.Window):
 
         if resp in (1, 2):
             state["attempts"] = 0
+            state["super_fails"] = 0
             state["locked_until"] = None
             state["deleted"] = False
             save_state(state)
